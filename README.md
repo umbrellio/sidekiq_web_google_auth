@@ -39,6 +39,10 @@ Unauthenticated visitors go directly to Google. By default, Google shows the acc
 
 Pass additional `omniauth-google-oauth2` options as keywords to `setup!`. For example, add `hd: "example.com", prompt: "consent select_account"` to hint at a hosted domain and request both consent and account selection. Pass `prompt: nil` to omit the configured prompt and let Google use its default sign-in behavior. The provider name is always `oauth`, even if you pass `name:`.
 
+## Releasing
+
+Bump `spec.version` in the gemspec and merge to `master`. The Release workflow then pushes the gem to RubyGems and creates a GitHub release tagged `v<version>`; a version that already has a release is skipped.
+
 ## Contributing
 
 Bug reports and pull requests are welcome on GitHub at https://github.com/umbrellio/sidekiq_web_google_auth.
