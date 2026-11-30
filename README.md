@@ -41,7 +41,7 @@ Pass additional `omniauth-google-oauth2` options as keywords to `setup!`. For ex
 
 ## Releasing
 
-Bump `spec.version` in the gemspec and merge to `master`. The Release workflow then pushes the gem to RubyGems and creates a GitHub release tagged `v<version>`; a version that already has a release is skipped.
+Bump `spec.version` in the gemspec, run `bundle install` so `Gemfile.lock` records the new version, and merge both to `master`. The Release workflow then pushes the gem to RubyGems and creates a GitHub release tagged `v<version>`; a version that already has a release is skipped, and a version already on RubyGems only gets its GitHub release.
 
 ## Contributing
 
