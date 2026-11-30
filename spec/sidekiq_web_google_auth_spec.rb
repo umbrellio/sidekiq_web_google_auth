@@ -21,7 +21,7 @@ RSpec.describe SidekiqWebGoogleAuth do
   end
 
   def perform_oauth!
-    get("/")
+    get("/", {}, { "HTTP_SEC_FETCH_MODE" => "navigate" })
     expect(last_response.status).to eq(302)
     expect(last_response.headers["Location"]).to eq(omniauth_url)
 
@@ -130,6 +130,30 @@ RSpec.describe SidekiqWebGoogleAuth do
         expect(authorize_url.host).to eq("accounts.google.com")
         expect(authorize_params).to include("prompt" => "select_account")
       end
+    end
+  end
+
+  context "with an unauthenticated request" do
+    it "redirects an older browser's page load that sends no Sec-Fetch-Mode" do
+      get("/", {}, { "HTTP_ACCEPT" => "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8" })
+
+      expect(last_response.status).to eq(302)
+      expect(last_response.headers["Location"]).to eq(omniauth_url)
+    end
+
+    it "answers a background fetch with 401 and starts no sign-in" do
+      get("/stats", {}, { "HTTP_SEC_FETCH_MODE" => "cors", "HTTP_ACCEPT" => "application/json" })
+
+      expect(last_response.status).to eq(401)
+      expect(last_response.headers["content-type"]).to eq("text/plain")
+      expect(last_response.body).to eq("Unauthorized")
+      expect(last_request.env["rack.session"]).not_to have_key("omniauth.state")
+    end
+
+    it "answers a request with no Sec-Fetch-Mode and a non-HTML Accept with 401" do
+      get("/stats", {}, { "HTTP_ACCEPT" => "*/*" })
+
+      expect(last_response.status).to eq(401)
     end
   end
 
