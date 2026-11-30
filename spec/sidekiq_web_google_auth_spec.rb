@@ -21,7 +21,7 @@ RSpec.describe SidekiqWebGoogleAuth do
   end
 
   def perform_oauth!
-    get("/", {}, { "HTTP_SEC_FETCH_MODE" => "navigate" })
+    get("/", {}, { "HTTP_SEC_FETCH_MODE" => "navigate", "HTTP_SEC_FETCH_DEST" => "document" })
     expect(last_response.status).to eq(302)
     expect(last_response.headers["Location"]).to eq(omniauth_url)
 
@@ -147,7 +147,33 @@ RSpec.describe SidekiqWebGoogleAuth do
       expect(last_response.status).to eq(401)
       expect(last_response.headers["content-type"]).to eq("text/plain")
       expect(last_response.body).to eq("Unauthorized")
-      expect(last_request.env["rack.session"]).not_to have_key("omniauth.state")
+    end
+
+    it "answers a frame navigation with 401" do
+      get("/", {}, { "HTTP_SEC_FETCH_MODE" => "navigate", "HTTP_SEC_FETCH_DEST" => "iframe" })
+
+      expect(last_response.status).to eq(401)
+    end
+
+    context "with a sign-in in progress" do
+      around do |example|
+        original_test_mode = OmniAuth.config.test_mode
+        OmniAuth.config.test_mode = false
+        example.run
+      ensure
+        OmniAuth.config.test_mode = original_test_mode
+      end
+
+      it "keeps its state when a background fetch is denied" do
+        get(omniauth_url, {}, { "HTTP_SEC_FETCH_MODE" => "navigate" })
+        state = last_request.env["rack.session"]["omniauth.state"]
+        expect(state).to be_a(String)
+
+        get("/stats", {}, { "HTTP_SEC_FETCH_MODE" => "cors", "HTTP_ACCEPT" => "application/json" })
+
+        expect(last_response.status).to eq(401)
+        expect(last_request.env["rack.session"]["omniauth.state"]).to eq(state)
+      end
     end
 
     it "answers a request with no Sec-Fetch-Mode and a non-HTML Accept with 401" do

@@ -36,7 +36,7 @@ module SidekiqWebGoogleAuth
     # OmniAuth state of a sign-in in progress.
     def navigation?(env)
       case env["HTTP_SEC_FETCH_MODE"]
-      when "navigate" then true
+      when "navigate" then env.fetch("HTTP_SEC_FETCH_DEST", "document") == "document"
       when nil then env["HTTP_ACCEPT"].to_s.include?("text/html")
       else false
       end
