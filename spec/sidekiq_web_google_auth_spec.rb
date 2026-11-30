@@ -79,7 +79,8 @@ RSpec.describe SidekiqWebGoogleAuth do
       follow_redirect!
       expect(last_response.status).to eq(200)
       expect(last_response.body).to include(
-        "Access denied", "<a href='#{omniauth_url}'>Sign in with another Google account</a>"
+        "Access denied",
+        "<a href='#{omniauth_url}?prompt=select_account'>Sign in with another Google account</a>",
       )
     end
   end
@@ -122,6 +123,13 @@ RSpec.describe SidekiqWebGoogleAuth do
       it "omits the prompt from the authorization URL" do
         expect(authorize_params).not_to have_key("prompt")
       end
+
+      it "honours the prompt request parameter" do
+        get("#{omniauth_url}?prompt=select_account")
+
+        expect(authorize_url.host).to eq("accounts.google.com")
+        expect(authorize_params).to include("prompt" => "select_account")
+      end
     end
   end
 
@@ -142,12 +150,19 @@ RSpec.describe SidekiqWebGoogleAuth do
     )
   end
 
-  it "escapes the failure message" do
-    get("/auth/failure", message: "<em>retry</em>")
+  it "shows an OmniAuth error key on the failure page" do
+    get("/auth/failure", message: "csrf_detected")
 
     expect(last_response.status).to eq(200)
-    expect(last_response.body).to include("&lt;em&gt;retry&lt;/em&gt;")
-    expect(last_response.body).not_to include("<em>retry</em>")
+    expect(last_response.body).to include("Google sign-in failed. csrf_detected")
+  end
+
+  it "does not show arbitrary text on the failure page" do
+    get("/auth/failure", message: "Call 555 now")
+
+    expect(last_response.status).to eq(200)
+    expect(last_response.body).to include("Google sign-in failed.")
+    expect(last_response.body).not_to include("555")
   end
 
   it "denies a callback without OAuth credentials" do
@@ -203,13 +218,19 @@ RSpec.describe SidekiqWebGoogleAuth do
   end
 
   context "logging out" do
-    it "clears user session and redirect to root" do
+    it "clears user session and redirects to the signed-out page" do
       perform_oauth!
       expect(last_request.env.dig("rack.session", "authenticated")).to be_truthy
       get("/logout")
       expect(last_response.status).to eq(302)
-      expect(last_response.headers["Location"]).to eq("http://example.org/")
+      expect(last_response.headers["Location"]).to eq("http://example.org/auth/signed_out")
       expect(last_request.env.dig("rack.session", "authenticated")).to be_falsey
+
+      follow_redirect!
+      expect(last_response.status).to eq(200)
+      expect(last_response.body).to include(
+        "signed out", "<a href='#{omniauth_url}?prompt=select_account'>Sign in again</a>"
+      )
     end
   end
 end

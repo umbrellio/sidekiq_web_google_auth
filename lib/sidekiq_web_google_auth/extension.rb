@@ -35,7 +35,7 @@ module SidekiqWebGoogleAuth
 
         app.get "/logout" do
           session.clear
-          redirect(root_path)
+          redirect("#{root_path}auth/signed_out")
         end
       end
 
@@ -43,12 +43,19 @@ module SidekiqWebGoogleAuth
 
       def register_sign_in_pages(app)
         app.get "/auth/page" do
-          "Access denied. <a href='#{root_path}auth/oauth'>Sign in with another Google account</a>."
+          "Access denied. <a href='#{root_path}auth/oauth?prompt=select_account'>" \
+            "Sign in with another Google account</a>."
+        end
+
+        app.get "/auth/signed_out" do
+          "You have signed out. <a href='#{root_path}auth/oauth?prompt=select_account'>" \
+            "Sign in again</a>."
         end
 
         app.get "/auth/failure" do
-          message = Rack::Utils.escape_html(request.params["message"].to_s)
-          "Google sign-in failed. #{message} <a href='#{root_path}auth/oauth'>Try again</a>."
+          message = request.params["message"].to_s
+          message = message.match?(/\A\w{1,64}\z/) ? " #{message}" : ""
+          "Google sign-in failed.#{message} <a href='#{root_path}auth/oauth'>Try again</a>."
         end
       end
     end
