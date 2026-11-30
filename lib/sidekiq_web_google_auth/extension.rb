@@ -15,9 +15,7 @@ module SidekiqWebGoogleAuth
       end
 
       def registered(app)
-        app.get "/auth/page" do
-          "Please <a href='#{root_path}auth/oauth'>authenticate via Google</a>."
-        end
+        register_sign_in_pages(app)
 
         app.get "/auth/oauth/callback" do
           auth = request.env["omniauth.auth"]
@@ -27,8 +25,9 @@ module SidekiqWebGoogleAuth
             session[:authenticated] = true
             redirect(root_path)
           else
+            details = auth&.info || "missing OAuth credentials"
             OmniAuth.logger.warn(
-              "Someone unauthorized is trying to gain access to Sidekiq: #{auth.info}",
+              "Someone unauthorized is trying to gain access to Sidekiq: #{details}",
             )
             redirect("#{root_path}auth/page")
           end
@@ -37,6 +36,19 @@ module SidekiqWebGoogleAuth
         app.get "/logout" do
           session.clear
           redirect(root_path)
+        end
+      end
+
+      private
+
+      def register_sign_in_pages(app)
+        app.get "/auth/page" do
+          "Access denied. <a href='#{root_path}auth/oauth'>Sign in with another Google account</a>."
+        end
+
+        app.get "/auth/failure" do
+          message = Rack::Utils.escape_html(request.params["message"].to_s)
+          "Google sign-in failed. #{message} <a href='#{root_path}auth/oauth'>Try again</a>."
         end
       end
     end
