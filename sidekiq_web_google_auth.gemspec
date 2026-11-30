@@ -2,7 +2,7 @@
 
 Gem::Specification.new do |spec|
   spec.name          = "sidekiq_web_google_auth"
-  spec.version       = "0.2.5"
+  spec.version       = "0.3.0"
   spec.authors       = ["Igor Kir"]
   spec.email         = ["igor.kir@cadolabs.io"]
 

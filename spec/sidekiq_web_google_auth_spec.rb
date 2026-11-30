@@ -23,16 +23,13 @@ RSpec.describe SidekiqWebGoogleAuth do
   def perform_oauth!
     get("/")
     expect(last_response.status).to eq(302)
-    expect(last_response.headers["Location"]).to eq(auth_page_url)
+    expect(last_response.headers["Location"]).to eq(omniauth_url)
 
-    get(auth_page_url)
-    expect(last_response.body).to include("<a href='#{omniauth_url}'>")
-
-    get(omniauth_url)
+    follow_redirect!
     expect(last_response.status).to eq(302)
     expect(last_response.headers["Location"]).to eq("http://example.org#{callback_url}")
 
-    get(callback_url)
+    follow_redirect!
   end
 
   before do
@@ -43,19 +40,12 @@ RSpec.describe SidekiqWebGoogleAuth do
 
       secrets = "35c5108120cb479eecb4e947e423cad6da6f38327cf0ebb323e30816d74fa01f"
       c.use(Rack::Session::Cookie, secrets:)
-
-      c.use(OmniAuth::Builder) do
-        provider(:google_oauth2, "test_client_id", "test_client_secret", name: "oauth")
-      end
-
-      SidekiqWebGoogleAuth::Extension.authorized_emails = authorized_emails
-      SidekiqWebGoogleAuth::Extension.authorized_emails_domains = authorized_emails_domains
-      c.register(
-        SidekiqWebGoogleAuth::Extension, name: "google-auth", tab: ["Logout"], index: ["logout"]
-      )
-
-      c.use(SidekiqWebGoogleAuth::Builder)
     end
+
+    described_class.setup!(
+      client_id: "test_client_id", client_secret: "test_client_secret",
+      authorized_emails:, authorized_emails_domains:, **provider_options
+    )
   end
 
   let(:auth_page_url) { "/auth/page" }
@@ -64,6 +54,7 @@ RSpec.describe SidekiqWebGoogleAuth do
   let(:callback_email) { "test@mail.com" }
   let(:authorized_emails) { %w[test@mail.com] }
   let(:authorized_emails_domains) { %w[mail.com] }
+  let(:provider_options) { {} }
 
   before { OmniAuth.config.add_mock(:oauth, info: { email: callback_email }) }
 
@@ -84,7 +75,103 @@ RSpec.describe SidekiqWebGoogleAuth do
       expect(last_response.status).to eq(302)
       expect(last_response.headers["Location"]).to eq("http://example.org#{auth_page_url}")
       expect(last_request.env.dig("rack.session", "authenticated")).to be_falsey
+
+      follow_redirect!
+      expect(last_response.status).to eq(200)
+      expect(last_response.body).to include(
+        "Access denied",
+        "<a href='#{omniauth_url}?prompt=select_account'>Sign in with another Google account</a>",
+      )
     end
+  end
+
+  context "when starting Google authorization" do
+    around do |example|
+      original_test_mode = OmniAuth.config.test_mode
+      OmniAuth.config.test_mode = false
+      example.run
+    ensure
+      OmniAuth.config.test_mode = original_test_mode
+    end
+
+    let(:authorize_url) { URI.parse(last_response.headers.fetch("Location")) }
+    let(:authorize_params) { Rack::Utils.parse_query(authorize_url.query) }
+
+    before { get(omniauth_url) }
+
+    it "redirects to Google with the account picker enabled" do
+      expect(last_response.status).to eq(302)
+      expect(authorize_url.host).to eq("accounts.google.com")
+      expect(authorize_params).to include("prompt" => "select_account")
+    end
+
+    context "with custom provider options" do
+      let(:provider_options) { { prompt: "consent", hd: "example.com", name: "custom" } }
+
+      it "passes provider options to Google and keeps the OAuth route names" do
+        expect(authorize_params).to include(
+          "prompt" => "consent",
+          "hd" => "example.com",
+          "redirect_uri" => "http://example.org#{callback_url}",
+        )
+      end
+    end
+
+    context "with a nil prompt" do
+      let(:provider_options) { { prompt: nil } }
+
+      it "omits the prompt from the authorization URL" do
+        expect(authorize_params).not_to have_key("prompt")
+      end
+
+      it "honours the prompt request parameter" do
+        get("#{omniauth_url}?prompt=select_account")
+
+        expect(authorize_url.host).to eq("accounts.google.com")
+        expect(authorize_params).to include("prompt" => "select_account")
+      end
+    end
+  end
+
+  it "shows a retry page after an OmniAuth failure" do
+    OmniAuth.config.mock_auth[:oauth] = :invalid_credentials
+
+    perform_oauth!
+    expect(last_response.status).to eq(302)
+    failure_url = URI.parse(last_response.headers.fetch("Location"))
+    expect(failure_url.path).to eq("/auth/failure")
+    failure_params = Rack::Utils.parse_query(failure_url.query)
+    expect(failure_params).to include("message" => "invalid_credentials")
+
+    follow_redirect!
+    expect(last_response.status).to eq(200)
+    expect(last_response.body).to include(
+      "Google sign-in failed", "invalid_credentials", "<a href='#{omniauth_url}'>Try again</a>"
+    )
+  end
+
+  it "shows an OmniAuth error key on the failure page" do
+    get("/auth/failure", message: "csrf_detected")
+
+    expect(last_response.status).to eq(200)
+    expect(last_response.body).to include("Google sign-in failed. csrf_detected")
+  end
+
+  it "does not show arbitrary text on the failure page" do
+    get("/auth/failure", message: "Call 555 now")
+
+    expect(last_response.status).to eq(200)
+    expect(last_response.body).to include("Google sign-in failed.")
+    expect(last_response.body).not_to include("555")
+  end
+
+  it "denies a callback without OAuth credentials" do
+    allow(OmniAuth).to receive(:mock_auth_for).with("oauth").and_return(nil)
+
+    perform_oauth!
+
+    expect(last_response.status).to eq(302)
+    expect(last_response.headers["Location"]).to eq("http://example.org#{auth_page_url}")
   end
 
   context "with only authorized_emails" do
@@ -131,13 +218,19 @@ RSpec.describe SidekiqWebGoogleAuth do
   end
 
   context "logging out" do
-    it "clears user session and redirect to root" do
+    it "clears user session and redirects to the signed-out page" do
       perform_oauth!
       expect(last_request.env.dig("rack.session", "authenticated")).to be_truthy
       get("/logout")
       expect(last_response.status).to eq(302)
-      expect(last_response.headers["Location"]).to eq("http://example.org/")
+      expect(last_response.headers["Location"]).to eq("http://example.org/auth/signed_out")
       expect(last_request.env.dig("rack.session", "authenticated")).to be_falsey
+
+      follow_redirect!
+      expect(last_response.status).to eq(200)
+      expect(last_response.body).to include(
+        "signed out", "<a href='#{omniauth_url}?prompt=select_account'>Sign in again</a>"
+      )
     end
   end
 end

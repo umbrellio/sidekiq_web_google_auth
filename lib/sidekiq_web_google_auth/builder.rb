@@ -25,7 +25,7 @@ module SidekiqWebGoogleAuth
     end
 
     def deny(env)
-      [302, { "location" => "#{env["SCRIPT_NAME"]}/auth/page" }, ["Found"]]
+      [302, { "location" => "#{env["SCRIPT_NAME"]}/auth/oauth" }, ["Found"]]
     end
 
     def session(env)
